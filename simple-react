@@ -1,0 +1,1276 @@
+#!/usr/bin/env python3
+"""
+Simple HTTP server to serve React frontend without Node.js babel issues
+"""
+import http.server
+import socketserver
+import os
+import json
+from urllib.parse import urlparse, parse_qs
+import threading
+import time
+
+class QwenReactHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory="/root/qwen-chat/frontend/public", **kwargs)
+    
+    def do_GET(self):
+        # Parse the URL
+        parsed_path = urlparse(self.path)
+        
+        # Handle root path - serve index.html
+        if parsed_path.path in ['/', '/qwen', '/qwen/']:
+            self.serve_react_app()
+        else:
+            # For all other paths, try to serve static files or fallback to index.html
+            try:
+                super().do_GET()
+            except:
+                self.serve_react_app()
+    
+    def serve_react_app(self):
+        """Serve the main React application"""
+        html_content = '''<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Semaphor AI Assistant</title>
+    <link rel="icon" href="https://www.semaphor.dk/favicon.ico" type="image/x-icon">
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@9.1.2/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-core.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/plugins/autoloader/prism-autoloader.min.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .glass { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); }
+        .message-user { 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+            color: white; 
+            white-space: pre-wrap;
+        }
+        .message-assistant { background: white; border: 1px solid #e5e7eb; }
+        
+        /* Markdown styling */
+        .message-assistant h1, .message-assistant h2, .message-assistant h3 { 
+            font-weight: bold; margin: 0.5em 0; 
+        }
+        .message-assistant h1 { font-size: 1.5em; }
+        .message-assistant h2 { font-size: 1.3em; }
+        .message-assistant h3 { font-size: 1.1em; }
+        .message-assistant strong { font-weight: bold; color: #1f2937; }
+        .message-assistant em { font-style: italic; }
+        .message-assistant code:not(pre code) { 
+            background: #f3f4f6; padding: 2px 4px; border-radius: 3px; 
+            font-family: 'Fira Code', 'Monaco', 'Consolas', monospace;
+            font-size: 0.9em;
+        }
+        .message-assistant pre { 
+            background: #2d3748; border-radius: 8px; padding: 1em; margin: 0.5em 0;
+            overflow-x: auto; position: relative;
+        }
+        .message-assistant pre code { 
+            background: none; padding: 0; border-radius: 0;
+            font-family: 'Fira Code', 'Monaco', 'Consolas', monospace;
+            font-size: 0.85em; line-height: 1.4;
+        }
+        .message-assistant ul, .message-assistant ol { 
+            margin: 0.5em 0; padding-left: 1.5em; 
+        }
+        .message-assistant li { margin: 0.2em 0; }
+        .message-assistant blockquote { 
+            border-left: 4px solid #e5e7eb; padding-left: 1em; 
+            margin: 0.5em 0; font-style: italic; 
+        }
+        .message-assistant table { 
+            border-collapse: collapse; margin: 0.5em 0; 
+            width: 100%; 
+        }
+        .message-assistant th, .message-assistant td { 
+            border: 1px solid #e5e7eb; padding: 8px; text-align: left; 
+        }
+        .message-assistant th { background: #f9fafb; font-weight: bold; }
+        
+        /* Theme Styles */
+        body.professional {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        body.professional .glass {
+            background: rgba(255, 255, 255, 0.95);
+        }
+        body.professional .message-assistant {
+            background: white;
+            color: #374151;
+        }
+        body.professional .message-user {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            white-space: pre-wrap;
+        }
+        
+        body.dark {
+            background: linear-gradient(135deg, #1f2937 0%, #111827 100%);
+            color: #f9fafb;
+        }
+        body.dark .glass {
+            background: rgba(31, 41, 55, 0.95);
+            border: 1px solid #374151;
+        }
+        body.dark .message-assistant {
+            background: #374151;
+            color: #f9fafb;
+            border: 1px solid #4b5563;
+        }
+        body.dark .message-user {
+            background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+            color: white;
+            white-space: pre-wrap;
+        }
+        body.dark .bg-gradient-to-r {
+            background: linear-gradient(to right, #1f2937, #111827) !important;
+        }
+        body.dark input[type="text"], body.dark textarea {
+            background: #374151;
+            color: #f9fafb;
+            border: 1px solid #4b5563;
+        }
+        body.dark input[type="text"]:focus, body.dark textarea:focus {
+            border-color: #3b82f6;
+        }
+        body.dark .text-gray-400 {
+            color: #9ca3af !important;
+        }
+        body.dark .bg-white {
+            background: #374151 !important;
+        }
+        
+        body.light {
+            background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+            color: #1e293b;
+        }
+        body.light .glass {
+            background: rgba(255, 255, 255, 0.98);
+            border: 1px solid #e2e8f0;
+        }
+        body.light .message-assistant {
+            background: #f8fafc;
+            color: #334155;
+            border: 1px solid #e2e8f0;
+        }
+        body.light .message-user {
+            background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+            color: white;
+            white-space: pre-wrap;
+        }
+        body.light .bg-gradient-to-r {
+            background: linear-gradient(to right, #64748b, #475569) !important;
+        }
+        
+        body.semaphor {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #e2e8f0;
+        }
+        body.semaphor .glass {
+            background: rgba(15, 23, 42, 0.95);
+            border: 1px solid #334155;
+        }
+        body.semaphor .message-assistant {
+            background: #1e293b;
+            color: #e2e8f0;
+            border: 1px solid #334155;
+        }
+        body.semaphor .message-user {
+            background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+            color: white;
+            white-space: pre-wrap;
+        }
+        body.semaphor .bg-gradient-to-r {
+            background: linear-gradient(to right, #0f172a, #1e293b) !important;
+        }
+        body.semaphor input[type="text"], body.semaphor textarea {
+            background: #1e293b;
+            color: #e2e8f0;
+            border: 1px solid #334155;
+        }
+        body.semaphor input[type="text"]:focus, body.semaphor textarea:focus {
+            border-color: #dc2626;
+        }
+        body.semaphor .bg-white {
+            background: #1e293b !important;
+        }
+        
+        /* Settings Modal Theme Styles */
+        body.dark #settingsModal .bg-white {
+            background: #374151 !important;
+            color: #f9fafb;
+        }
+        body.dark #settingsModal .text-gray-800 {
+            color: #f9fafb !important;
+        }
+        body.dark #settingsModal .text-gray-700 {
+            color: #d1d5db !important;
+        }
+        body.dark #settingsModal .text-gray-500 {
+            color: #9ca3af !important;
+        }
+        body.dark #settingsModal input, body.dark #settingsModal select {
+            background: #1f2937 !important;
+            color: #f9fafb !important;
+            border: 1px solid #4b5563 !important;
+        }
+        body.dark #settingsModal .bg-gray-100 {
+            background: #1f2937 !important;
+            color: #f9fafb !important;
+
+        }
+        body.dark #settingsModal .text-gray-500 {
+            color: #9ca3af !important;
+        }
+        body.dark #settingsModal input, body.dark #settingsModal select {
+            background: #1f2937 !important;
+            color: #f9fafb !important;
+            border: 1px solid #4b5563 !important;
+        }
+        body.dark #settingsModal .bg-gray-100 {
+            background: #1f2937 !important;
+            color: #f9fafb !important;
+        }
+        
+        body.semaphor #settingsModal .bg-white {
+            background: #1e293b !important;
+            color: #e2e8f0;
+        }
+        body.semaphor #settingsModal .text-gray-800 {
+            color: #e2e8f0 !important;
+        }
+        body.semaphor #settingsModal .text-gray-700 {
+            color: #cbd5e1 !important;
+        }
+        body.semaphor #settingsModal .text-gray-500 {
+            color: #94a3b8 !important;
+        }
+        body.semaphor #settingsModal input, body.semaphor #settingsModal select {
+            background: #0f172a !important;
+            color: #e2e8f0 !important;
+            border: 1px solid #334155 !important;
+        }
+        body.semaphor #settingsModal .bg-gray-100 {
+            background: #0f172a !important;
+            color: #e2e8f0 !important;
+        }
+        
+        /* Settings slider styling */
+        .slider {
+            background: linear-gradient(to right, #3b82f6, #8b5cf6);
+            outline: none;
+            opacity: 0.7;
+            transition: opacity 0.2s;
+        }
+        
+        .slider:hover {
+            opacity: 1;
+        }
+        
+        .slider::-webkit-slider-thumb {
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: white;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+        
+        .slider::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: white;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            border: none;
+        }
+        
+        /* Custom scrollbar for settings modal */
+        .custom-scrollbar {
+            scrollbar-width: thin;
+            scrollbar-color: #cbd5e1 #f1f5f9;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 3px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        
+        /* Dynamic message bubble sizing */
+        .message-dynamic {
+            max-width: min(80%, 600px);
+            width: fit-content;
+            min-width: 120px;
+        }
+        
+        /* Theme-specific scrollbar styling */
+        body.dark .custom-scrollbar {
+            scrollbar-color: #4b5563 #1f2937;
+        }
+        body.dark .custom-scrollbar::-webkit-scrollbar-track {
+            background: #1f2937;
+        }
+        body.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #4b5563;
+        }
+        body.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #6b7280;
+        }
+        
+        body.semaphor .custom-scrollbar {
+            scrollbar-color: #334155 #0f172a;
+        }
+        body.semaphor .custom-scrollbar::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        body.semaphor .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #334155;
+        }
+        body.semaphor .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+    </style>
+</head>
+<body class="professional">
+    <div id="root">
+        <div class="min-h-screen flex items-center justify-center p-4">
+            <div class="glass rounded-2xl shadow-2xl w-full max-w-5xl h-[85vh] flex flex-col">
+                <!-- Header -->
+                <div class="bg-gradient-to-r from-slate-800 via-slate-700 to-slate-800 text-white p-6 rounded-t-2xl border-b border-slate-600">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center space-x-4">
+                            <img src="https://www.semaphor.dk/semaphor/semaphor.nsf/docs/logo/$file/semaphor-logo-195.jpg" 
+                                 alt="Semaphor Logo" class="h-16 w-32 object-contain">
+                            <div>
+                                <h1 class="text-2xl font-bold whitespace-nowrap">Semaphor AI Assistant</h1>
+                                <p class="opacity-90">Powered by Qwen 2.5 • Enterprise AI</p>
+                            </div>
+                        </div>
+                        <div class="flex space-x-2">
+                            <button id="clearBtn" class="bg-white/20 hover:bg-white/30 px-3 py-1 rounded-lg transition-colors">Clear</button>
+                            <button id="settingsBtn" class="bg-white/20 hover:bg-white/30 px-3 py-1 rounded-lg transition-colors">Settings</button>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Messages -->
+                <div id="messages" class="flex-1 p-6 overflow-y-auto space-y-4">
+                    <div class="message-assistant p-4 rounded-xl max-w-[80%]">
+                        <strong>Welcome to Semaphor AI Assistant!</strong><br>
+                        I'm powered by Qwen 2.5 running locally on your secure infrastructure. I can help you with programming, analysis, writing, and general questions. How can I assist you today?
+                    </div>
+                </div>
+                
+                <!-- Input -->
+                <div class="p-6 border-t border-gray-200">
+                    <div class="flex space-x-3 items-end">
+                        <div class="flex-1 relative">
+                            <textarea 
+                                id="messageInput" 
+                                placeholder="Ask anything... " 
+                                class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-y min-h-[3rem] max-h-48 overflow-y-auto outline-none"
+                                rows="1"
+                            ></textarea>
+                            <div class="absolute bottom-2 right-2 text-xs text-gray-400 pointer-events-none select-none">
+                                <span class="bg-white px-1 rounded opacity-75">Shift+Enter: new line</span>
+                            </div>
+                        </div>
+                        <button 
+                            id="sendBtn" 
+                            class="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white px-6 py-3 rounded-xl font-medium transition-colors flex-shrink-0 flex items-center justify-center"
+                            title="Send message (Enter)"
+                        >
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                            </svg>
+                        </button>
+                    </div>
+                    <div id="status" class="mt-3 text-sm text-gray-600 text-center">Connecting to Qwen 2.5...</div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Settings Modal -->
+        <div id="settingsModal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-50 p-4">
+            <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] shadow-2xl overflow-hidden">
+                <div class="p-8 overflow-y-auto max-h-[90vh] custom-scrollbar">
+                    <div class="flex items-center justify-between mb-6">
+                        <h2 class="text-2xl font-bold text-gray-800">Settings</h2>
+                        <button id="closeSettings" class="text-gray-500 hover:text-gray-700 text-2xl">&times;</button>
+                    </div>
+                    
+                    <div class="space-y-6">
+                        <!-- AI Model Settings -->
+                        <div class="border-b pb-4">
+                            <h3 class="text-lg font-semibold text-gray-800 mb-3">AI Model Settings</h3>
+                            
+                            <!-- Temperature -->
+                            <div class="mb-4">
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    Creativity (Temperature): <span id="tempValue" class="font-mono bg-gray-100 px-2 py-1 rounded">0.7</span>
+                                </label>
+                                <input type="range" id="temperature" min="0.1" max="2.0" step="0.1" value="0.7" 
+                                       class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider">
+                                <div class="flex justify-between text-xs text-gray-500 mt-1">
+                                    <span>Conservative (0.1)</span>
+                                    <span>Balanced (1.0)</span>
+                                    <span>Creative (2.0)</span>
+                                </div>
+                            </div>
+                            
+                            <!-- Max Tokens -->
+                            <div class="mb-4">
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    Response Length: <span id="tokensValue" class="font-mono bg-gray-100 px-2 py-1 rounded">2048</span> tokens
+                                </label>
+                                <input type="range" id="maxTokens" min="100" max="4000" step="100" value="2048" 
+                                       class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider">
+                                <div class="flex justify-between text-xs text-gray-500 mt-1">
+                                    <span>Short (100)</span>
+                                    <span>Medium (2000)</span>
+                                    <span>Long (4000)</span>
+                                </div>
+                            </div>
+                            
+                            <!-- Top-p -->
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    Focus (Top-p): <span id="toppValue" class="font-mono bg-gray-100 px-2 py-1 rounded">0.9</span>
+                                </label>
+                                <input type="range" id="topp" min="0.1" max="1.0" step="0.1" value="0.9" 
+                                       class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider">
+                                <div class="flex justify-between text-xs text-gray-500 mt-1">
+                                    <span>Focused (0.1)</span>
+                                    <span>Balanced (0.5)</span>
+                                    <span>Diverse (1.0)</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Interface Settings -->
+                        <div class="border-b pb-4">
+                            <h3 class="text-lg font-semibold text-gray-800 mb-3">Interface Settings</h3>
+                            
+                            <!-- Theme -->
+                            <div class="mb-4">
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Theme</label>
+                                <select id="theme" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    <option value="professional">Professional (Default)</option>
+                                    <option value="dark">Dark Mode</option>
+                                    <option value="light">Light Mode</option>
+                                    <option value="semaphor">Semaphor Corporate</option>
+                                </select>
+                            </div>
+                            
+                            <!-- Font Size -->
+                            <div class="mb-4">
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    Font Size: <span id="fontSizeValue" class="font-mono bg-gray-100 px-2 py-1 rounded">16px</span>
+                                </label>
+                                <input type="range" id="fontSize" min="12" max="20" step="1" value="16" 
+                                       class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider">
+                                <div class="flex justify-between text-xs text-gray-500 mt-1">
+                                    <span>Small</span>
+                                    <span>Medium</span>
+                                    <span>Large</span>
+                                </div>
+                            </div>
+                            
+                            <!-- Auto-scroll -->
+                            <div class="flex items-center justify-between">
+                                <label class="text-sm font-medium text-gray-700">Auto-scroll to new messages</label>
+                                <input type="checkbox" id="autoScroll" checked class="w-4 h-4 text-blue-600 rounded focus:ring-blue-500">
+                            </div>
+                        </div>
+                        
+                        <!-- Advanced Settings -->
+                        <div>
+                            <h3 class="text-lg font-semibold text-gray-800 mb-3">Advanced Settings</h3>
+                            
+                            <!-- Stream Speed -->
+                            <div class="mb-4">
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    Streaming Speed: <span id="streamSpeedValue" class="font-mono bg-gray-100 px-2 py-1 rounded">Fast</span>
+                                </label>
+                                <input type="range" id="streamSpeed" min="1" max="50" step="1" value="1" 
+                                       class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider">
+                                <div class="flex justify-between text-xs text-gray-500 mt-1">
+                                    <span>Instant</span>
+                                    <span>Natural</span>
+                                    <span>Slow</span>
+                                </div>
+                            </div>
+                            
+                            <!-- Show Timestamps -->
+                            <div class="flex items-center justify-between mb-4">
+                                <label class="text-sm font-medium text-gray-700">Show message timestamps</label>
+                                <input type="checkbox" id="showTimestamps" class="w-4 h-4 text-blue-600 rounded focus:ring-blue-500">
+                            </div>
+                            
+                            <!-- Sound Notifications -->
+                            <div class="flex items-center justify-between">
+                                <label class="text-sm font-medium text-gray-700">Sound notifications</label>
+                                <input type="checkbox" id="soundNotifications" class="w-4 h-4 text-blue-600 rounded focus:ring-blue-500">
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="flex justify-end space-x-3 mt-8">
+                        <button id="resetSettings" class="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium">Reset</button>
+                        <button id="saveSettings" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium">Save</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // WebSocket connection
+        let socket;
+        let isConnected = false;
+        let messages = [];
+        
+        // DOM elements will be retrieved in initializeApp()
+        
+        // Settings functionality
+        let settings = {
+            temperature: 0.7,
+            maxTokens: 2048,
+            topP: 0.9,
+            theme: 'professional',
+            fontSize: 16,
+            autoScroll: true,
+            streamSpeed: 1,
+            showTimestamps: false,
+            soundNotifications: false
+        };
+        
+        // Load settings from localStorage
+        try {
+            const savedSettings = localStorage.getItem('semaphor-ai-settings');
+            if (savedSettings) {
+                settings = { ...settings, ...JSON.parse(savedSettings) };
+            }
+        } catch (e) {
+            console.log('Could not load settings:', e);
+        }
+        
+        function updateStatus(text, connected = false) {
+            status.textContent = text;
+            status.className = `mt-3 text-sm text-center ${connected ? 'text-green-600' : 'text-gray-600'}`;
+            isConnected = connected;
+            sendBtn.disabled = !connected;
+            sendBtn.className = connected ? 
+                'bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white px-6 py-3 rounded-xl font-medium transition-colors flex-shrink-0 flex items-center justify-center' :
+                'bg-gray-400 text-gray-600 px-6 py-3 rounded-xl font-medium cursor-not-allowed flex-shrink-0 flex items-center justify-center';
+        }
+        
+        function addMessage(content, isUser = false) {
+            const messageDiv = document.createElement('div');
+            
+            // Calculate dynamic width based on content length
+            const contentLength = content.length;
+            const lines = content.split('\n').length;
+            let widthClass;
+            
+            if (contentLength < 30 && lines <= 1) {
+                widthClass = 'max-w-[30%]';
+            } else if (contentLength < 80 && lines <= 2) {
+                widthClass = 'max-w-[50%]';
+            } else if (contentLength < 200) {
+                widthClass = 'max-w-[70%]';
+            } else {
+                widthClass = 'max-w-[85%]';
+            }
+            
+            messageDiv.className = `p-4 rounded-xl message-dynamic ${widthClass} ${isUser ? 'message-user ml-auto' : 'message-assistant'}`;
+            
+            // Add timestamp if enabled
+            if (settings.showTimestamps) {
+                const timestamp = document.createElement('div');
+                timestamp.className = 'text-xs opacity-60 mb-2';
+                timestamp.textContent = new Date().toLocaleTimeString();
+                messageDiv.appendChild(timestamp);
+            }
+            
+            const contentDiv = document.createElement('div');
+            if (isUser) {
+                // For user messages, preserve line breaks
+                contentDiv.style.whiteSpace = 'pre-wrap';
+                contentDiv.textContent = content;
+            } else {
+                // For assistant messages, render markdown
+                contentDiv.innerHTML = renderMarkdown(content);
+                // Highlight code blocks
+                contentDiv.querySelectorAll('pre code').forEach((block) => {
+                    if (typeof Prism !== 'undefined') {
+                        Prism.highlightElement(block);
+                    }
+                });
+                // Add copy buttons to code blocks
+                addCopyButtons(contentDiv);
+            }
+            
+            messageDiv.appendChild(contentDiv);
+            messagesDiv.appendChild(messageDiv);
+            
+            // Auto-scroll if enabled
+            if (settings.autoScroll) {
+                messagesDiv.scrollTop = messagesDiv.scrollHeight;
+            }
+        }
+        
+        function renderMarkdown(text) {
+            // Configure marked for better code rendering
+            if (typeof marked !== 'undefined') {
+                marked.setOptions({
+                    highlight: function(code, lang) {
+                        if (typeof Prism !== 'undefined' && lang && Prism.languages[lang]) {
+                            return Prism.highlight(code, Prism.languages[lang], lang);
+                        }
+                        return code;
+                    },
+                    breaks: true,
+                    gfm: true
+                });
+                
+                return marked.parse(text);
+            }
+            return text.replace(/\n/g, '<br>');
+        }
+        
+        function addCopyButtons(messageDiv) {
+            const codeBlocks = messageDiv.querySelectorAll('pre');
+            codeBlocks.forEach((pre, index) => {
+                // Skip if already has a copy button
+                if (pre.querySelector('.copy-btn')) return;
+                
+                // Create copy button
+                const copyButton = document.createElement('button');
+                copyButton.className = 'copy-btn absolute top-2 right-2 bg-gray-700 hover:bg-gray-600 text-white px-2 py-1 rounded text-xs opacity-0 group-hover:opacity-100 transition-opacity';
+                copyButton.textContent = 'Copy';
+                copyButton.onclick = () => copyCodeBlock(pre, copyButton);
+                
+                // Make pre relative and add group class
+                if (!pre.className.includes('relative')) {
+                    pre.className += ' relative group';
+                }
+                pre.appendChild(copyButton);
+            });
+        }
+        
+        function copyCodeBlock(pre, button) {
+            const code = pre.querySelector('code');
+            const text = code ? code.textContent : pre.textContent;
+            
+            navigator.clipboard.writeText(text).then(() => {
+                button.textContent = 'Copied!';
+                button.className = button.className.replace('bg-gray-700', 'bg-green-600');
+                setTimeout(() => {
+                    button.textContent = 'Copy';
+                    button.className = button.className.replace('bg-green-600', 'bg-gray-700');
+                }, 2000);
+            }).catch(() => {
+                button.textContent = 'Failed';
+                setTimeout(() => {
+                    button.textContent = 'Copy';
+                }, 2000);
+            });
+        }
+        
+        function connectWebSocket() {
+            // Use the correct nginx proxy WebSocket endpoint /qwen/ws/
+            const wsUrl = window.location.protocol === 'https:' ? 
+                `wss://${window.location.host}/qwen/ws/` : 
+                `ws://${window.location.host}/qwen/ws/`;
+            
+            console.log('Connecting to WebSocket:', wsUrl);
+            console.log('Current location:', window.location.href);
+            console.log('Protocol:', window.location.protocol);
+            console.log('Host:', window.location.host);
+            
+            try {
+                socket = new WebSocket(wsUrl);
+            } catch (error) {
+                console.error('Failed to create WebSocket:', error);
+                updateStatus('❌ Failed to create WebSocket connection', false);
+                return;
+            }
+            
+            socket.onopen = () => {
+                console.log('✅ WebSocket connection opened successfully!');
+                console.log('Socket ready state:', socket.readyState);
+                console.log('Socket URL:', socket.url);
+                updateStatus('✅ Connected to Semaphor AI', true);
+            };
+            
+            let currentResponse = null;
+            let currentResponseText = '';
+            
+            socket.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                
+                switch (data.type) {
+                    case 'start':
+                        currentResponse = document.createElement('div');
+                        currentResponse.className = 'message-assistant p-4 rounded-xl message-dynamic max-w-[80%]';
+                        currentResponseText = '';
+                        messagesDiv.appendChild(currentResponse);
+                        break;
+                        
+                    case 'token':
+                        if (currentResponse) {
+                            currentResponseText += data.content;
+                            // Apply streaming speed delay
+                            setTimeout(() => {
+                                // Update width class based on current content length
+                                const contentLength = currentResponseText.length;
+                                let widthClass;
+                                if (contentLength < 30) {
+                                    widthClass = 'max-w-[30%]';
+                                } else if (contentLength < 80) {
+                                    widthClass = 'max-w-[50%]';
+                                } else if (contentLength < 200) {
+                                    widthClass = 'max-w-[70%]';
+                                } else {
+                                    widthClass = 'max-w-[85%]';
+                                }
+                                currentResponse.className = `message-assistant p-4 rounded-xl message-dynamic ${widthClass}`;
+                                
+                                // Render markdown of current text
+                                currentResponse.innerHTML = renderMarkdown(currentResponseText);
+                                // Re-highlight code blocks
+                                currentResponse.querySelectorAll('pre code').forEach((block) => {
+                                    if (typeof Prism !== 'undefined') {
+                                        Prism.highlightElement(block);
+                                    }
+                                });
+                                // Re-add copy buttons
+                                addCopyButtons(currentResponse);
+                                
+                                // Auto-scroll if enabled
+                                if (settings.autoScroll) {
+                                    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+                                }
+                            }, settings.streamSpeed);
+                        }
+                        break;
+                        
+                    case 'end':
+                        // Final render with copy buttons
+                        if (currentResponse) {
+                            currentResponse.innerHTML = renderMarkdown(currentResponseText);
+                            currentResponse.querySelectorAll('pre code').forEach((block) => {
+                                if (typeof Prism !== 'undefined') {
+                                    Prism.highlightElement(block);
+                                }
+                            });
+                            addCopyButtons(currentResponse);
+                        }
+                        currentResponse = null;
+                        currentResponseText = '';
+                        // Re-enable send button
+                        if (isConnected) {
+                            sendBtn.disabled = false;
+                            sendBtn.className = 'bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white px-6 py-3 rounded-xl font-medium transition-colors flex-shrink-0 flex items-center justify-center';
+                        }
+                        break;
+                        
+                    case 'error':
+                        if (currentResponse) {
+                            currentResponse.innerHTML = `<span class="text-red-600">Error: ${data.content}</span>`;
+                        }
+                        currentResponse = null;
+                        sendBtn.disabled = false;
+                        break;
+                }
+            };
+            
+            socket.onclose = (event) => {
+                console.log('❌ WebSocket connection closed:', event.code, event.reason);
+                console.log('Close event details:', event);
+                isConnected = false;
+                updateStatus('❌ Disconnected - Retrying...', false);
+                setTimeout(connectWebSocket, 3000);
+            };
+            
+            socket.onerror = (error) => {
+                console.log('❌ WebSocket error:', error);
+                console.log('Error details:', error);
+                console.log('Socket state:', socket.readyState);
+                updateStatus('❌ Connection error', false);
+            };
+        }
+        
+        function sendMessage() {
+            if (!messageInput) {
+                console.error('Message input element not found!');
+                return;
+            }
+            
+            const message = messageInput.value.trim();
+            console.log('sendMessage called, message:', message, 'isConnected:', isConnected);
+            
+            if (!message) {
+                console.log('No message to send');
+                return;
+            }
+            
+            if (!isConnected || !socket || socket.readyState !== WebSocket.OPEN) {
+                console.log('Not connected, cannot send. Socket state:', socket ? socket.readyState : 'null');
+                showNotification('Not connected to server', 'error');
+                return;
+            }
+            
+            // Add message to UI
+            addMessage(message, true);
+            
+            // Clear input
+            messageInput.value = '';
+            messageInput.style.height = 'auto'; // Reset height
+            
+            // Disable send button
+            if (sendBtn) {
+                sendBtn.disabled = true;
+                sendBtn.className = 'bg-gray-400 text-gray-600 px-6 py-3 rounded-xl font-medium cursor-not-allowed flex-shrink-0 flex items-center justify-center';
+            }
+            
+            // Add to message history
+            messages.push({ role: 'user', content: message });
+            
+            // Prepare payload
+            const payload = {
+                messages: messages,
+                max_tokens: settings.maxTokens,
+                temperature: settings.temperature,
+                top_p: settings.topP
+            };
+            
+            // Send message
+            try {
+                socket.send(JSON.stringify(payload));
+                console.log('Message sent successfully');
+            } catch (error) {
+                console.error('Error sending message:', error);
+                showNotification('Error sending message', 'error');
+                // Re-enable send button on error
+                if (sendBtn && isConnected) {
+                    sendBtn.disabled = false;
+                    sendBtn.className = 'bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white px-6 py-3 rounded-xl font-medium transition-colors flex-shrink-0 flex items-center justify-center';
+                }
+            }
+        }
+        
+        // Event listeners will be set up in initializeApp()
+        
+        function updateSettingsUI() {
+            const tempEl = document.getElementById('temperature');
+            const tempValEl = document.getElementById('tempValue');
+            if (tempEl) tempEl.value = settings.temperature;
+            if (tempValEl) tempValEl.textContent = settings.temperature;
+            
+            const maxTokensEl = document.getElementById('maxTokens');
+            const tokensValEl = document.getElementById('tokensValue');
+            if (maxTokensEl) maxTokensEl.value = settings.maxTokens;
+            if (tokensValEl) tokensValEl.textContent = settings.maxTokens;
+            
+            const toppEl = document.getElementById('topp');
+            const toppValEl = document.getElementById('toppValue');
+            if (toppEl) toppEl.value = settings.topP;
+            if (toppValEl) toppValEl.textContent = settings.topP;
+            
+            const themeEl = document.getElementById('theme');
+            if (themeEl) themeEl.value = settings.theme;
+            
+            const fontSizeEl = document.getElementById('fontSize');
+            const fontSizeValEl = document.getElementById('fontSizeValue');
+            if (fontSizeEl) fontSizeEl.value = settings.fontSize;
+            if (fontSizeValEl) fontSizeValEl.textContent = settings.fontSize + 'px';
+            
+            const autoScrollEl = document.getElementById('autoScroll');
+            if (autoScrollEl) autoScrollEl.checked = settings.autoScroll;
+            
+            const streamSpeedEl = document.getElementById('streamSpeed');
+            const streamSpeedValEl = document.getElementById('streamSpeedValue');
+            if (streamSpeedEl) streamSpeedEl.value = settings.streamSpeed;
+            if (streamSpeedValEl) streamSpeedValEl.textContent = getStreamSpeedLabel(settings.streamSpeed);
+            
+            const showTimestampsEl = document.getElementById('showTimestamps');
+            if (showTimestampsEl) showTimestampsEl.checked = settings.showTimestamps;
+            
+            const soundNotificationsEl = document.getElementById('soundNotifications');
+            if (soundNotificationsEl) soundNotificationsEl.checked = settings.soundNotifications;
+            
+            // Apply theme
+            applyTheme(settings.theme);
+            // Apply font size
+            document.body.style.fontSize = settings.fontSize + 'px';
+        }
+        
+        function getStreamSpeedLabel(value) {
+            if (value <= 5) return 'Fast';
+            if (value <= 25) return 'Natural';
+            return 'Slow';
+        }
+        
+        function applyTheme(theme) {
+            // Remove all theme classes
+            document.body.classList.remove('professional', 'dark', 'light', 'semaphor');
+            // Add the selected theme class
+            document.body.classList.add(theme);
+        }
+        
+        // Settings modal event listeners will be set up in initializeApp()
+        
+        const closeSettingsBtn = document.getElementById('closeSettings');
+        if (closeSettingsBtn) {
+            closeSettingsBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const modal = document.getElementById('settingsModal');
+                if (modal) {
+                    modal.classList.add('hidden');
+                }
+            });
+        }
+        
+        const settingsModal = document.getElementById('settingsModal');
+        if (settingsModal) {
+            settingsModal.addEventListener('click', (e) => {
+                if (e.target === settingsModal) {
+                    settingsModal.classList.add('hidden');
+                }
+            });
+        }
+        
+        // Slider and control updates - with null checks
+        const tempSlider = document.getElementById('temperature');
+        if (tempSlider) {
+            tempSlider.addEventListener('input', (e) => {
+                const tempValue = document.getElementById('tempValue');
+                if (tempValue) tempValue.textContent = e.target.value;
+            });
+        }
+        
+        const maxTokensSlider = document.getElementById('maxTokens');
+        if (maxTokensSlider) {
+            maxTokensSlider.addEventListener('input', (e) => {
+                const tokensValue = document.getElementById('tokensValue');
+                if (tokensValue) tokensValue.textContent = e.target.value;
+            });
+        }
+        
+        const toppSlider = document.getElementById('topp');
+        if (toppSlider) {
+            toppSlider.addEventListener('input', (e) => {
+                const toppValue = document.getElementById('toppValue');
+                if (toppValue) toppValue.textContent = e.target.value;
+            });
+        }
+        
+        const fontSizeSlider = document.getElementById('fontSize');
+        if (fontSizeSlider) {
+            fontSizeSlider.addEventListener('input', (e) => {
+                const fontSizeValue = document.getElementById('fontSizeValue');
+                if (fontSizeValue) fontSizeValue.textContent = e.target.value + 'px';
+                document.body.style.fontSize = e.target.value + 'px';
+            });
+        }
+        
+        const streamSpeedSlider = document.getElementById('streamSpeed');
+        if (streamSpeedSlider) {
+            streamSpeedSlider.addEventListener('input', (e) => {
+                const streamSpeedValue = document.getElementById('streamSpeedValue');
+                if (streamSpeedValue) streamSpeedValue.textContent = getStreamSpeedLabel(e.target.value);
+            });
+        }
+        
+        const themeSelect = document.getElementById('theme');
+        if (themeSelect) {
+            themeSelect.addEventListener('change', (e) => {
+                applyTheme(e.target.value);
+            });
+        }
+        
+        // Save settings
+        const saveSettingsBtn = document.getElementById('saveSettings');
+        if (saveSettingsBtn) {
+            saveSettingsBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                
+                // Get values with null checks
+                const tempEl = document.getElementById('temperature');
+                const maxTokensEl = document.getElementById('maxTokens');
+                const toppEl = document.getElementById('topp');
+                const themeEl = document.getElementById('theme');
+                const fontSizeEl = document.getElementById('fontSize');
+                const autoScrollEl = document.getElementById('autoScroll');
+                const streamSpeedEl = document.getElementById('streamSpeed');
+                const showTimestampsEl = document.getElementById('showTimestamps');
+                const soundNotificationsEl = document.getElementById('soundNotifications');
+                
+                settings = {
+                    temperature: tempEl ? parseFloat(tempEl.value) : 0.7,
+                    maxTokens: maxTokensEl ? parseInt(maxTokensEl.value) : 2048,
+                    topP: toppEl ? parseFloat(toppEl.value) : 0.9,
+                    theme: themeEl ? themeEl.value : 'professional',
+                    fontSize: fontSizeEl ? parseInt(fontSizeEl.value) : 16,
+                    autoScroll: autoScrollEl ? autoScrollEl.checked : true,
+                    streamSpeed: streamSpeedEl ? parseInt(streamSpeedEl.value) : 1,
+                    showTimestamps: showTimestampsEl ? showTimestampsEl.checked : false,
+                    soundNotifications: soundNotificationsEl ? soundNotificationsEl.checked : false
+                };
+            
+            try {
+                localStorage.setItem('semaphor-ai-settings', JSON.stringify(settings));
+                showNotification('Settings saved successfully!', 'success');
+            } catch (e) {
+                console.log('Could not save settings:', e);
+                showNotification('Settings saved locally for this session', 'info');
+            }
+            
+                const modal = document.getElementById('settingsModal');
+                if (modal) {
+                    modal.classList.add('hidden');
+                }
+            });
+        }
+        
+        // Reset settings
+        const resetSettingsBtn = document.getElementById('resetSettings');
+        if (resetSettingsBtn) {
+            resetSettingsBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            settings = {
+                temperature: 0.7,
+                maxTokens: 2048,
+                topP: 0.9,
+                theme: 'professional',
+                fontSize: 16,
+                autoScroll: true,
+                streamSpeed: 1,
+                showTimestamps: false,
+                soundNotifications: false
+            };
+            updateSettingsUI();
+            try {
+                localStorage.removeItem('semaphor-ai-settings');
+            } catch (e) {
+                console.log('Could not clear settings:', e);
+            }
+                showNotification('Settings reset to defaults', 'info');
+            });
+        }
+        
+        // Notification system
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `fixed top-4 right-4 px-6 py-3 rounded-lg shadow-lg z-50 transition-all duration-300 ${
+                type === 'success' ? 'bg-green-500 text-white' : 
+                type === 'error' ? 'bg-red-500 text-white' : 
+                'bg-blue-500 text-white'
+            }`;
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.style.opacity = '0';
+                notification.style.transform = 'translateX(100%)';
+                setTimeout(() => {
+                    if (notification.parentNode) {
+                        notification.parentNode.removeChild(notification);
+                    }
+                }, 300);
+            }, 3000);
+        }
+        
+        // Initialize everything when DOM is ready
+        function initializeApp() {
+            console.log('Initializing app...');
+            
+            // Re-get DOM elements to ensure they exist
+            const messagesDiv = document.getElementById('messages');
+            const messageInput = document.getElementById('messageInput');
+            const sendBtn = document.getElementById('sendBtn');
+            const status = document.getElementById('status');
+            const clearBtn = document.getElementById('clearBtn');
+            const settingsBtn = document.getElementById('settingsBtn');
+            
+            console.log('DOM elements re-check:', {
+                messagesDiv: !!messagesDiv,
+                messageInput: !!messageInput, 
+                sendBtn: !!sendBtn,
+                status: !!status,
+                clearBtn: !!clearBtn,
+                settingsBtn: !!settingsBtn
+            });
+            
+            // Check if all required elements exist
+            if (!messagesDiv || !messageInput || !sendBtn || !status || !clearBtn || !settingsBtn) {
+                console.error('Missing DOM elements!', {
+                    messagesDiv: !!messagesDiv,
+                    messageInput: !!messageInput, 
+                    sendBtn: !!sendBtn,
+                    status: !!status,
+                    clearBtn: !!clearBtn,
+                    settingsBtn: !!settingsBtn
+                });
+                return;
+            }
+            
+            // Set up event listeners
+            console.log('Setting up event listeners...');
+            
+            if (sendBtn) {
+                console.log('Adding send button listener');
+                sendBtn.addEventListener('click', function(e) {
+                    console.log('Send button clicked!');
+                    e.preventDefault();
+                    e.stopPropagation();
+                    sendMessage();
+                });
+            } else {
+                console.error('Send button not found!');
+            }
+            
+            // Auto-resize textarea and handle Enter/Shift+Enter
+            if (messageInput) {
+                messageInput.addEventListener('input', function() {
+                    this.style.height = 'auto';
+                    this.style.height = Math.min(this.scrollHeight, 192) + 'px'; // max-h-48 = 192px
+                });
+                
+                messageInput.addEventListener('keydown', (e) => {
+                    console.log('Key pressed:', e.key, 'Shift:', e.shiftKey);
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                        // Enter without Shift: send message
+                        console.log('Enter pressed, sending message');
+                        e.preventDefault();
+                        e.stopPropagation();
+                        sendMessage();
+                        return false;
+                    }
+                    // Shift+Enter: allow new line (default behavior)
+                });
+                
+                // Also handle keypress event for better compatibility
+                messageInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                        console.log('Keypress Enter prevented');
+                        e.preventDefault();
+                        e.stopPropagation();
+                        return false;
+                    }
+                });
+            }
+            
+            if (clearBtn) {
+                console.log('Adding clear button listener');
+                clearBtn.addEventListener('click', function(e) {
+                    console.log('Clear button clicked!');
+                    e.preventDefault();
+                    e.stopPropagation();
+                    messages = [];
+                    messagesDiv.innerHTML = '<div class="message-assistant p-4 rounded-xl max-w-[80%]"><strong>Welcome to Semaphor AI Assistant!</strong><br>I\'m powered by Qwen 2.5 running locally on your secure infrastructure. I can help you with programming, analysis, writing, and general questions. How can I assist you today?</div>';
+                });
+            } else {
+                console.error('Clear button not found!');
+            }
+            
+            // Settings button event listener
+            if (settingsBtn) {
+                console.log('Adding settings button listener');
+                settingsBtn.addEventListener('click', function(e) {
+                    console.log('Settings button clicked!');
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const modal = document.getElementById('settingsModal');
+                    if (modal) {
+                        modal.classList.remove('hidden');
+                        updateSettingsUI();
+                    }
+                });
+            } else {
+                console.error('Settings button not found!');
+            }
+            
+            // Initialize settings on page load
+            updateSettingsUI();
+            
+            // Start connection
+            connectWebSocket();
+            
+            // Health check
+            fetch('/qwen-api/health')
+                .then(r => r.json())
+                .then(data => {
+                    if (data.model_loaded) {
+                        updateStatus('✅ Semaphor AI ready', true);
+                    }
+                })
+                .catch(err => {
+                    console.log('Health check failed:', err);
+                });
+        }
+        
+        // Ensure DOM is fully loaded before initializing
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initializeApp);
+        } else {
+            // DOM is already loaded
+            initializeApp();
+        }
+            
+    </script>
+</body>
+</html>'''
+        
+        self.send_response(200)
+        self.send_header('Content-type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(html_content.encode('utf-8'))))
+        self.end_headers()
+        self.wfile.write(html_content.encode('utf-8'))
+
+def start_server():
+    PORT = 3000
+    Handler = QwenReactHandler
+    
+    print(f"🌐 Starting React server on port {PORT}")
+    print(f"🔗 Local: http://localhost:{PORT}")
+    print(f"🔗 External: https://rosetta.semaphor.dk/qwen/")
+    print("🛑 Press Ctrl+C to stop")
+    
+    with socketserver.TCPServer(("", PORT), Handler) as httpd:
+        httpd.serve_forever()
+
+if __name__ == "__main__":
+    start_server()
